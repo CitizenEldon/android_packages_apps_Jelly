@@ -24,15 +24,16 @@ import java.util.Locale
 
 class SuggestionsAdapter(context: Context) : BaseAdapter(), Filterable {
     private val inflater = LayoutInflater.from(context)
-    private var items = listOf<SuggestItem>()
+    private data class Suggestions(val query: String?, val items: List<SuggestItem>)
+
+    private var suggestions = Suggestions(null, emptyList())
     private val filter = ItemFilter()
-    private var queryText: String? = null
 
     var suggestionProvider: SuggestionProvider? = null
 
-    override fun getCount() = items.size
+    override fun getCount() = suggestions.items.size
 
-    override fun getItem(position: Int) = items[position]
+    override fun getItem(position: Int) = suggestions.items[position]
 
     override fun getItemId(position: Int) = 0L
 
@@ -40,11 +41,11 @@ class SuggestionsAdapter(context: Context) : BaseAdapter(), Filterable {
         val layout = (convertView ?: inflater.inflate(
             R.layout.item_suggestion, parent, false
         )) as LinearLayout
-        val suggestion = items[position]
+        val suggestion = getItem(position)
         val title = layout.findViewById<TextView>(R.id.suggest_title)
         val url = layout.findViewById<TextView>(R.id.suggest_url)
         url.isVisible = suggestion.url != null
-        queryText?.also { query ->
+        suggestions.query?.also { query ->
             title.text = getSpannable(query, suggestion.title)
             url.text = getSpannable(query, suggestion.url ?: "")
         } ?: run {
@@ -74,19 +75,17 @@ class SuggestionsAdapter(context: Context) : BaseAdapter(), Filterable {
 
     private inner class ItemFilter : Filter() {
         override fun performFiltering(constraint: CharSequence?): FilterResults {
-            val filterResults = FilterResults()
-            constraint?.takeUnless { it.isBlank() }?.let {
-                val query = it.toString().lowercase(Locale.getDefault()).trim()
-                val results = suggestionProvider?.fetchResults(query) ?: listOf()
-                filterResults.count = results.size
-                filterResults.values = results
-                queryText = query
-                items = results
+            val query = constraint?.toString()?.trim()?.lowercase(Locale.getDefault())
+                ?.takeIf { it.isNotEmpty() }
+            val items = query?.let { suggestionProvider?.fetchResults(it) }.orEmpty()
+            return FilterResults().apply {
+                count = items.size
+                values = Suggestions(query, items)
             }
-            return filterResults
         }
 
         override fun publishResults(constraint: CharSequence?, results: FilterResults) {
+            suggestions = results.values as? Suggestions ?: Suggestions(null, emptyList())
             notifyDataSetChanged()
         }
     }
